@@ -22,6 +22,7 @@ generate-tm2source "$TESTLAYERS/testmaptiles.yaml" \
 generate-tm2source "$TESTLAYERS/testmaptiles.yaml" > "$BUILD/tm2source3.yml"
 
 generate-imposm3  "$TESTLAYERS/testmaptiles.yaml"                                 > "$BUILD/imposm3.yaml"
+generate-imposm3  "$TESTLAYERS/testmaptiles_fulltags.yaml"                        > "$BUILD/imposm3_fulltags.yaml"
 
 generate-sql      "$TESTLAYERS/testmaptiles.yaml"                                 > "$BUILD/sql.sql"
 generate-sql      "$TESTLAYERS/testmaptiles.yaml" --dir "$BUILD/parallel_sql"

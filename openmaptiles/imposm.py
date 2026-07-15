@@ -25,6 +25,10 @@ def create_imposm3_mapping(tileset_filename):
     include_tags.append('name')
     include_tags.append('wikidata')
     include_tags.append('wikipedia')
+    include_tags = set(include_tags)
+
+    exclude_tags = set()
+    load_all_tags = False
 
     generalized_tables = {}
     tables = {}
@@ -53,20 +57,37 @@ def create_imposm3_mapping(tileset_filename):
                 # Remove all OpenMapTiles custom keys to avoid confusing Imposm
                 definition.pop('_resolve_wikidata', None)
                 tables[table_name] = definition
-            for tags_key, tags_val in mapping.get('tags', {}).items():
-                if tags_key == 'include':
+            tags_def = mapping.get('tags', {})
+            if not isinstance(tags_def, dict):
+                raise ValueError(f"Tileset {tileset.name} mapping's "
+                                 f'tags must be a dictionary')
+            for tags_key, tags_val in tags_def.items():
+                if tags_key in ['include', 'exclude']:
                     if not isinstance(tags_val, list) or any(
                         (v for v in tags_val if not v or not isinstance(v, str))
                     ):
                         raise ValueError(f"Tileset {tileset.name} mapping's "
-                                         f'tags/include must be a list of strings')
-                    include_tags += tags_val
+                                         f'tags/{tags_key} must be a list of strings')
+                    if tags_key == 'include':
+                        include_tags.update(tags_val)
+                    else:
+                        exclude_tags.update(tags_val)
+                elif tags_key == 'load_all':
+                    if not isinstance(tags_val, bool):
+                        raise ValueError(f"Tileset {tileset.name} mapping's "
+                                         f'tags/load_all must be a boolean')
+                    load_all_tags = load_all_tags or tags_val
                 else:
                     raise ValueError(f'Tileset {tileset.name} mapping tags '
                                      f"uses an unsupported key '{tags_key}'")
 
+    if load_all_tags:
+        tags = dict(load_all=True, exclude=list(sorted(exclude_tags)))
+    else:
+        tags = dict(include=list(sorted(include_tags)))
+
     return {
-        'tags': dict(include=list(sorted(set(include_tags)))),
+        'tags': tags,
         'generalized_tables': generalized_tables,
         'tables': tables,
     }

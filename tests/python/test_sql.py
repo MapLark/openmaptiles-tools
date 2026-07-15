@@ -3,7 +3,7 @@ from unittest import main, TestCase
 from tests.python.test_helpers import Case, parsed_data
 
 from openmaptiles.tileset import Tileset
-from openmaptiles.sql import collect_sql, sql_assert_table, sql_assert_func, to_sql
+from openmaptiles.sql import collect_sql, get_slice_language_tags, sql_assert_table, sql_assert_func, to_sql
 
 
 def expected_sql(case: Case):
@@ -26,6 +26,16 @@ DO $$ BEGIN RAISE NOTICE 'Finished layer {case.id}'; END$$;
 
 
 class SqlTestCase(TestCase):
+
+    class _Layer:
+        def __init__(self, mapping):
+            self.imposm_mappings = [mapping]
+
+    class _Tileset:
+        def __init__(self, mappings):
+            self.languages = ['en', 'de']
+            self.layers = [SqlTestCase._Layer(v) for v in mappings]
+            self.name = 'test_sql_tileset'
 
     def _test(self, name, layers: List[Case],
               expect: Dict[str, Union[Case, List[Case]]]):
@@ -110,6 +120,55 @@ $$ LANGUAGE SQL IMMUTABLE;
         self.assertEqual(to_sql('SELECT * from test where zoom > %%VAR:var_substitution_1%%', layer, False), 'SELECT * from test where zoom > 14')
         self.assertEqual(to_sql("SELECT * from test where zoom > '%%VAR:var_substitution_2%%'", layer, False), "SELECT * from test where zoom > 'az'")
         self.assertRaises(ValueError, to_sql, 'SELECT * from test where zoom > %%VAR:var_substitution_3%%', layer, False)
+
+    def test_get_slice_language_tags_accepts_extended_keys(self):
+        tileset = self._Tileset([
+            {
+                'tags': {
+                    'include': ['name:fr', 'operator', 'name_suffix'],
+                    'exclude': ['source'],
+                    'load_all': True,
+                }
+            }
+        ])
+
+        sql = get_slice_language_tags(tileset)
+
+        self.assertIn("'name:fr'", sql)
+        self.assertIn("'name_suffix'", sql)
+        self.assertNotIn("'operator'", sql)
+
+    def test_get_slice_language_tags_rejects_invalid_exclude(self):
+        tileset = self._Tileset([
+            {
+                'tags': {
+                    'exclude': 'source',
+                }
+            }
+        ])
+
+        self.assertRaisesRegex(
+            ValueError,
+            'tags/exclude must be a list of strings',
+            get_slice_language_tags,
+            tileset,
+        )
+
+    def test_get_slice_language_tags_rejects_unsupported_key(self):
+        tileset = self._Tileset([
+            {
+                'tags': {
+                    'drop': ['foo'],
+                }
+            }
+        ])
+
+        self.assertRaisesRegex(
+            ValueError,
+            "uses an unsupported key 'drop'",
+            get_slice_language_tags,
+            tileset,
+        )
 
 
 if __name__ == '__main__':

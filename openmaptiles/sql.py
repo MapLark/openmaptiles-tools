@@ -136,14 +136,23 @@ def get_slice_language_tags(tileset):
     r = re.compile(r'(?:^|[_:])name(?:[_:]|$)')
     for layer in tileset.layers:
         for mapping in layer.imposm_mappings:
-            for tags_key, tags_val in mapping.get('tags', {}).items():
-                if tags_key == 'include':
+            tags_def = mapping.get('tags', {})
+            if not isinstance(tags_def, dict):
+                raise ValueError(f"Tileset {tileset.name} mapping's "
+                                 f'tags must be a dictionary')
+            for tags_key, tags_val in tags_def.items():
+                if tags_key in ['include', 'exclude']:
                     if not isinstance(tags_val, list) or any(
                             (v for v in tags_val if not v or not isinstance(v, str))
                     ):
                         raise ValueError(f"Tileset {tileset.name} mapping's "
-                                         f'tags/include must be a list of strings')
-                    include_tags += (v for v in tags_val if r.search(v) and v not in include_tags)
+                                         f'tags/{tags_key} must be a list of strings')
+                    if tags_key == 'include':
+                        include_tags += (v for v in tags_val if r.search(v) and v not in include_tags)
+                elif tags_key == 'load_all':
+                    if not isinstance(tags_val, bool):
+                        raise ValueError(f"Tileset {tileset.name} mapping's "
+                                         f'tags/load_all must be a boolean')
                 else:
                     raise ValueError(f'Tileset {tileset.name} mapping tags '
                                      f"uses an unsupported key '{tags_key}'")

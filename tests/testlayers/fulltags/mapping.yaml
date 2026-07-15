@@ -1,0 +1,25 @@
+tags:
+  include:
+    - operator
+  load_all: true
+  exclude:
+    - source
+
+tables:
+
+  # etldoc: imposm3 -> osm_fulltags_point
+  fulltags_point:
+    type: point
+    columns:
+    - name: osm_id
+      type: id
+    - name: geometry
+      type: geometry
+    - name: name
+      key: name
+      type: string
+    - name: tags
+      type: hstore_tags
+    mapping:
+      natural:
+      - peak

@@ -107,6 +107,16 @@ to test and reuse.
 If your data is based of OSM you can also directly
 reference a [imposm3 mapping file](https://imposm.org/docs/imposm3/latest/mapping.html) to choose the OSM data you need.
 
+In an imposm mapping file, OpenMapTiles tools support the `tags` section keys
+`include`, `exclude`, and `load_all`:
+
+- `include`: list of tag keys to load (legacy/default behavior).
+- `load_all`: boolean. If `true`, keep all source OSM tags in the `tags` column.
+- `exclude`: list of tag keys to exclude when `load_all: true`.
+
+When `load_all: true` is present in any layer mapping, generated imposm mapping
+switches to full-tag mode and emits `tags.load_all` plus `tags.exclude`.
+
 ```yaml
 layer:
   id: "building"
