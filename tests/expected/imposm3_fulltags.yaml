@@ -1,0 +1,41 @@
+tags:
+  load_all: true
+  exclude:
+  - source
+generalized_tables: {}
+tables:
+  housenumber_point:
+    type: geometry
+    fields:
+    - name: osm_id
+      type: id
+    - name: geometry
+      type: geometry
+    - name: housenumber
+      key: addr:housenumber
+      type: string
+    - name: tags
+      type: hstore_tags
+    type_mappings:
+      points:
+        addr:housenumber:
+        - __any__
+      polygons:
+        addr:housenumber:
+        - __any__
+  fulltags_point:
+    type: point
+    columns:
+    - name: osm_id
+      type: id
+    - name: geometry
+      type: geometry
+    - name: name
+      key: name
+      type: string
+    - name: tags
+      type: hstore_tags
+    mapping:
+      natural:
+      - peak
+

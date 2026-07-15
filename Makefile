@@ -2,6 +2,13 @@
 SHELL         = /bin/bash
 .SHELLFLAGS   = -o pipefail -c
 
+# Use nerdctl when available for direct container engine commands unless user overrides.
+CONTAINER_TOOL ?= docker
+ifneq (, $(shell which nerdctl))
+	CONTAINER_TOOL := nerdctl
+endif
+export CONTAINER_TOOL
+
 # VERSION could be set to more than one space-separated value, e.g. "5.3.2 5.3"
 VERSION      ?= $(shell sed -E -n "/__version__/s/^(.*'([^']+)'.*)$$/\2/p" ./openmaptiles/__init__.py)
 IMAGE_REPO   ?= openmaptiles
@@ -16,13 +23,29 @@ DOCKER_OPTS  ?= -i --rm -u $$(id -u $${USER}):$$(id -g $${USER})
 # Optionally pass in extra parameters to the docker build command
 DOCKER_BUILD_EXTRAS ?=
 
+# pick docker compose command based on availability
 # https://github.com/openmaptiles/openmaptiles/pull/1497
 # Support newer `docker compose` syntax in addition to `docker-compose`
-ifeq (, $(shell which docker-compose))
+ifneq (, $(shell which nerdctl))
+  DOCKER_COMPOSE_COMMAND := nerdctl compose
+	CONTAINER_BUILD_COMMAND := nerdctl build
+	COMPOSE_UP_COMMAND := up -d
+	COMPOSE_WAIT_COMMAND := logs -f tests && nerdctl wait sql-tests-1
+	COMPOSE_UP_TIMEOUT_ARG :=
+  $(info Using containerd compose (nerdctl compose))
+else ifeq (, $(shell which docker-compose))
   DOCKER_COMPOSE_COMMAND := docker compose
+	CONTAINER_BUILD_COMMAND := docker build
+	COMPOSE_UP_COMMAND := up --abort-on-container-exit
+	COMPOSE_WAIT_COMMAND :=
+	COMPOSE_UP_TIMEOUT_ARG := --timeout 180
   $(info Using docker compose V2 (docker compose))
 else
   DOCKER_COMPOSE_COMMAND := docker-compose
+	CONTAINER_BUILD_COMMAND := docker build
+	COMPOSE_UP_COMMAND := up --abort-on-container-exit
+	COMPOSE_WAIT_COMMAND :=
+	COMPOSE_UP_TIMEOUT_ARG := --timeout 180
   $(info Using docker compose V1 (docker-compose))
 endif
 
@@ -34,7 +57,7 @@ endif
 
 # Current dir is shared with the docker, allowing scripts to write to the dir as a current user
 WORKDIR      ?= $$( pwd -P )
-RUN_CMD := docker run ${DOCKER_OPTS} -v "$(WORKDIR):/tileset"
+RUN_CMD := $(CONTAINER_TOOL) run ${DOCKER_OPTS} -v "$(WORKDIR):/tileset"
 
 DIFF_CMD := diff --brief --recursive --new-file
 EXPECTED_DIR := tests/expected
@@ -69,31 +92,31 @@ prepare:
 
 .PHONY: build-docker
 build-docker:
-	docker build $(DOCKER_BUILD_EXTRAS) \
+	nerdctl build $(DOCKER_BUILD_EXTRAS) \
 		$(foreach ver, $(VERSION), --tag $(IMAGE_NAME):$(ver)) \
 		.
 
 .PHONY: build-generate-vectortiles
 build-generate-vectortiles:
-	docker build $(DOCKER_BUILD_EXTRAS) \
+	$(CONTAINER_TOOL) build $(DOCKER_BUILD_EXTRAS) \
 		$(foreach ver, $(VERSION), --tag $(IMAGE_REPO)/generate-vectortiles:$(ver)) \
 		docker/generate-vectortiles
 
 .PHONY: build-postgis
 build-postgis:
-	docker build $(DOCKER_BUILD_EXTRAS) \
+	$(CONTAINER_TOOL) build $(DOCKER_BUILD_EXTRAS) \
 		$(foreach ver, $(VERSION), --tag $(IMAGE_REPO)/postgis:$(ver)) \
 		docker/postgis
 
 .PHONY: build-import-data
 build-import-data:
-	docker build $(DOCKER_BUILD_EXTRAS) \
+	$(CONTAINER_TOOL) build $(DOCKER_BUILD_EXTRAS) \
 		$(foreach ver, $(VERSION), --tag $(IMAGE_REPO)/import-data:$(ver)) \
 		docker/import-data
 
 .PHONY: build-postgis-preloaded
 build-postgis-preloaded: build-postgis build-import-data
-	docker build $(DOCKER_BUILD_EXTRAS) \
+	$(CONTAINER_TOOL) build $(DOCKER_BUILD_EXTRAS) \
 		--build-arg "OMT_TOOLS_VERSION=$(word 1,$(VERSION))" \
 		$(foreach ver, $(VERSION), --tag $(IMAGE_REPO)/postgis-preloaded:$(ver)) \
 		docker/postgis-preloaded
@@ -127,9 +150,12 @@ build-sql-tests: prepare build-docker
 	@echo ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>"
 	@echo "   Running Postgres SQL tests"
 	@echo ">>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>"
-	$(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml rm -f && \
-	$(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml up --abort-on-container-exit --timeout 180 && \
-	$(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml rm -f
+	DOCKER_IMAGE="$(DOCKER_IMAGE)" $(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml down --remove-orphans && \
+	DOCKER_IMAGE="$(DOCKER_IMAGE)" $(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml $(COMPOSE_UP_COMMAND) $(COMPOSE_UP_TIMEOUT_ARG) && \
+	if [ -n "$(COMPOSE_WAIT_COMMAND)" ]; then \
+		DOCKER_IMAGE="$(DOCKER_IMAGE)" $(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml $(COMPOSE_WAIT_COMMAND); \
+	fi && \
+	DOCKER_IMAGE="$(DOCKER_IMAGE)" $(DOCKER_COMPOSE_COMMAND) --file tests/sql/docker-compose.yml down --remove-orphans
 
 .PHONY: build-bin-tests
 build-bin-tests: prepare build-docker
